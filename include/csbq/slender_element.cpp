@@ -2673,19 +2673,26 @@ namespace sctl {
                   dr0 += dr[i] * interp_wts[i];
                 }
 
+                const Real dx0_2 = dot_prod(dx0,dx0);
+                const Real axis_tol = machine_eps<Real>() * dx0_2*dx0_2; // v is along dx0 to within sqrt(eps) when |(v x dx0) x dx0|^2 <= axis_tol*|v|^2
                 Vec3 n0, dy;
                 { // Set n0, dy
-                  n0 = cross_prod(cross_prod(x0, dx0), dx0);
+                  Vec3 v = x0; // n0 is along the part of -v orthogonal to dx0
+                  n0 = cross_prod(cross_prod(v, dx0), dx0);
                   Real n0_2 = dot_prod(n0,n0);
-                  if (n0_2 == 0) {
-                    if (fabs(dx0(0,0))<fabs(dx0(1,0)) && fabs(dx0(0,0))<fabs(dx0(2,0)))      n0 = cross_prod(cross_prod(Vec3{1,0,0}, dx0), dx0);
-                    else if (fabs(dx0(1,0))<fabs(dx0(0,0)) && fabs(dx0(1,0))<fabs(dx0(2,0))) n0 = cross_prod(cross_prod(Vec3{0,1,0}, dx0), dx0);
-                    else                                                                     n0 = cross_prod(cross_prod(Vec3{0,0,1}, dx0), dx0);
+                  if (n0_2 <= axis_tol * dot_prod(x0,x0)) { // target near the tangent line at s: every normal gives dist_xt to within sqrt(eps), while n0 and dn0 from x0 lose accuracy (n0 can be rounding error parallel to dx0)
+                    Integer k0 = 0; // the coordinate axis at the largest angle from dx0
+                    for (Integer k = 1; k < COORD_DIM; k++) {
+                      if (fabs(dx0(k,0)) < fabs(dx0(k0,0))) k0 = k;
+                    }
+                    v = Vec3((Real)0);
+                    v(k0,0) = 1;
+                    n0 = cross_prod(cross_prod(v, dx0), dx0);
                     n0_2 = dot_prod(n0,n0);
                   }
                   const Real scal = 1/sqrt<Real>(n0_2);
                   n0 = n0 * scal;
-                  Vec3 dn0 = (cross_prod(cross_prod(x0, d2x0), dx0) + cross_prod(cross_prod(x0, dx0), d2x0)) * scal;
+                  Vec3 dn0 = (cross_prod(cross_prod(v, d2x0), dx0) + cross_prod(cross_prod(v, dx0), d2x0)) * scal;
                   dn0 = dn0 - n0 * dot_prod(dn0,n0);
                   dy = dx0 + n0 * dr0 + dn0 * r0;
                 }
@@ -2698,7 +2705,7 @@ namespace sctl {
 
                 const Vec3 nn = cross_prod(cross_prod(x0-yy, dx0), dx0);
                 const Real nn_2 = dot_prod(nn,nn);
-                if (nn_2 == 0) return sqrt<Real>(dot_prod(x0-yy,x0-yy) + r0*r0);
+                if (nn_2 <= axis_tol * dot_prod(x0-yy,x0-yy)) return sqrt<Real>(dot_prod(x0-yy,x0-yy) + r0*r0);
                 const Vec3 y_yy = (x0-yy) +  nn * ((1/sqrt<Real>(nn_2)) * r0);
                 return sqrt<Real>(dot_prod(y_yy, y_yy));
               };
