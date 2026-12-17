@@ -1436,7 +1436,8 @@ namespace sctl {
           e3 = dx*(-1/sqrt<RealType>(dot_prod(dx,dx)));
           e1 = Xt_X0 - e3 * dot_prod(Xt_X0,e3);
           e1 = e1 - e3 * dot_prod(e1,e3); // project again: the first projection leaves a part along e3 of size eps*|Xt_X0|, not small relative to e1 for a target near the axis
-          if (dot_prod(e1,e1) == 0) e1 = e1_; // target on the axis
+          constexpr RealType eps = 8*machine_eps<RealType>();
+          if (dot_prod(e1,e1) <= eps*eps * dot_prod(Xt_X0,Xt_X0)) e1 = e1_; // target on the axis to within rounding: e1 is rounding error, and can be parallel to e3
           e1 = e1 * (1/sqrt<RealType>(dot_prod(e1,e1)));
           e2 = cross_prod(e3, e1);
           e2 = e2 * (1/sqrt<RealType>(dot_prod(e2,e2)));
