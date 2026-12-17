@@ -99,6 +99,7 @@ TEST_BIN = \
 
 # Unit tests (in test/unit/, pass or fail by their exit status)
 UNIT_TEST_BIN = \
+    $(BINDIR)/unit/centerline-targets \
     $(BINDIR)/unit/geometry \
     $(BINDIR)/unit/layer-potentials \
     $(BINDIR)/unit/scale-invariance
