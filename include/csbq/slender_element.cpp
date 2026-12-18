@@ -1424,6 +1424,8 @@ namespace sctl {
         d2x(k,0) = d2x_src[k][ii];
         e1 (k,0) =  e1_src[k][ii];
       }
+      e1 = e1 - dx * dot_prod(e1, dx) * (1/dot_prod(dx,dx)); // e1_src need not be orthogonal to dx_src or of unit length
+      e1 = e1 * (1/sqrt<RealType>(dot_prod(e1,e1)));
 
       auto toroidal_greens_fn = [&ker,&n_trg_](Matrix<RealType>& M, const Vec3& Xt, const Vec3& x, const Vec3& dx, const Vec3& d2x, const Vec3& e1_, const RealType r, const RealType dr, const Integer FourierModes) {
         SCTL_ASSERT(M.Dim(0) ==    KDIM0*KDIM1);
@@ -1436,10 +1438,10 @@ namespace sctl {
           e3 = dx*(-1/sqrt<RealType>(dot_prod(dx,dx)));
           e1 = Xt_X0 - e3 * dot_prod(Xt_X0,e3);
           e1 = e1 - e3 * dot_prod(e1,e3); // project again: the first projection leaves a part along e3 of size eps*|Xt_X0|, not small relative to e1 for a target near the axis
-          if (dot_prod(e1,e1) == 0) e1 = e1_; // target on the axis
+          constexpr RealType eps = 8*machine_eps<RealType>();
+          if (dot_prod(e1,e1) <= eps*eps * dot_prod(Xt_X0,Xt_X0)) e1 = e1_; // target on the axis to within rounding: e1 is rounding error, and can be parallel to e3
           e1 = e1 * (1/sqrt<RealType>(dot_prod(e1,e1)));
           e2 = cross_prod(e3, e1);
-          e2 = e2 * (1/sqrt<RealType>(dot_prod(e2,e2)));
 
           RealType dist0 = dot_prod(Xt_X0, e1) - r;
           RealType dist1 = dot_prod(Xt_X0, e3);
@@ -1707,19 +1709,6 @@ namespace sctl {
     Matrix<ValueType>::GEMM(  r_src, Matrix<ValueType>(        1,Ncheb,radius.begin(),false), Minterp_quad_nds);
     Matrix<ValueType>::GEMM( dr_src, Matrix<ValueType>(        1,Ncheb,    dr.begin(),false), Minterp_quad_nds);
     Matrix<ValueType>::GEMM( e1_src, Matrix<ValueType>(COORD_DIM,Ncheb,    e1.begin(),false), Minterp_quad_nds);
-    for (Long j = 0; j < quad_nds.Dim(); j++) { // Set e2_src
-      Vec3 e1, dx;
-      for (Integer k = 0; k < COORD_DIM; k++) {
-        e1(k,0) = e1_src[k][j];
-        dx(k,0) = dx_src[k][j];
-      }
-      e1 = e1 - dx * dot_prod(e1, dx) * (1/dot_prod(dx,dx));
-      e1 = e1 * (1/sqrt<ValueType>(dot_prod(e1,e1)));
-
-      for (Integer k = 0; k < COORD_DIM; k++) {
-        e1_src[k][j] = e1(k,0);
-      }
-    }
 
     Matrix<ValueType> M_tor(quad_nds.Dim(), KDIM0*KDIM1*FourierModes*2);
     constexpr Integer TorGreensFnDigits = (Integer)(TypeTraits<ValueType>::SigBits*0.3010299957);
@@ -2672,19 +2661,26 @@ namespace sctl {
                   dr0 += dr[i] * interp_wts[i];
                 }
 
+                const Real dx0_2 = dot_prod(dx0,dx0);
+                const Real axis_tol = machine_eps<Real>() * dx0_2*dx0_2; // v is along dx0 to within sqrt(eps) when |(v x dx0) x dx0|^2 <= axis_tol*|v|^2
                 Vec3 n0, dy;
                 { // Set n0, dy
-                  n0 = cross_prod(cross_prod(x0, dx0), dx0);
+                  Vec3 v = x0; // n0 is along the part of -v orthogonal to dx0
+                  n0 = cross_prod(cross_prod(v, dx0), dx0);
                   Real n0_2 = dot_prod(n0,n0);
-                  if (n0_2 == 0) {
-                    if (fabs(dx0(0,0))<fabs(dx0(1,0)) && fabs(dx0(0,0))<fabs(dx0(2,0)))      n0 = cross_prod(cross_prod(Vec3{1,0,0}, dx0), dx0);
-                    else if (fabs(dx0(1,0))<fabs(dx0(0,0)) && fabs(dx0(1,0))<fabs(dx0(2,0))) n0 = cross_prod(cross_prod(Vec3{0,1,0}, dx0), dx0);
-                    else                                                                     n0 = cross_prod(cross_prod(Vec3{0,0,1}, dx0), dx0);
+                  if (n0_2 <= axis_tol * dot_prod(x0,x0)) { // target near the tangent line at s: every normal gives dist_xt to within sqrt(eps), while n0 and dn0 from x0 lose accuracy (n0 can be rounding error parallel to dx0)
+                    Integer k0 = 0; // the coordinate axis at the largest angle from dx0
+                    for (Integer k = 1; k < COORD_DIM; k++) {
+                      if (fabs(dx0(k,0)) < fabs(dx0(k0,0))) k0 = k;
+                    }
+                    v = Vec3((Real)0);
+                    v(k0,0) = 1;
+                    n0 = cross_prod(cross_prod(v, dx0), dx0);
                     n0_2 = dot_prod(n0,n0);
                   }
                   const Real scal = 1/sqrt<Real>(n0_2);
                   n0 = n0 * scal;
-                  Vec3 dn0 = (cross_prod(cross_prod(x0, d2x0), dx0) + cross_prod(cross_prod(x0, dx0), d2x0)) * scal;
+                  Vec3 dn0 = (cross_prod(cross_prod(v, d2x0), dx0) + cross_prod(cross_prod(v, dx0), d2x0)) * scal;
                   dn0 = dn0 - n0 * dot_prod(dn0,n0);
                   dy = dx0 + n0 * dr0 + dn0 * r0;
                 }
@@ -2695,11 +2691,11 @@ namespace sctl {
                 dyds = sqrt<Real>(dot_prod(dy, dy));
                 dxds = dx0;
 
-                const Vec3 nn = cross_prod(cross_prod(x0-yy, dx0), dx0);
-                const Real nn_2 = dot_prod(nn,nn);
-                if (nn_2 == 0) return sqrt<Real>(dot_prod(x0-yy,x0-yy) + r0*r0);
-                const Vec3 y_yy = (x0-yy) +  nn * ((1/sqrt<Real>(nn_2)) * r0);
-                return sqrt<Real>(dot_prod(y_yy, y_yy));
+                const Vec3 w = x0 - yy;
+                const Real w_dx0 = dot_prod(w, dx0);
+                const Real h_2 = w_dx0*w_dx0 / dx0_2; // squared distance between yy and the plane of the ring at s
+                const Real r_yy = sqrt<Real>(std::max<Real>(dot_prod(w,w) - h_2, (Real)0)); // distance between yy and the axis of the ring
+                return h_2 + (r_yy-r0)*(r_yy-r0); // square of the shortest distance between yy and the ring at s
               };
 
               constexpr Long max_iter = 2000;
@@ -2713,8 +2709,9 @@ namespace sctl {
                 Vec3 y, dxds;
                 Real dist, dyds;
                 const Real s = std::min<Real>(1, s_+step_size);
-                const Real panel_len = get_geom(y, dist, dyds, dxds, s, x_trg, y_);
-                const Real L = std::max<Real>(std::max<Real>(dx_max,std::max<Real>(dyds,dyds_))*(s-s_), panel_len);
+                const Real panel_len_2 = get_geom(y, dist, dyds, dxds, s, x_trg, y_);
+                Real L = std::max<Real>(dx_max,std::max<Real>(dyds,dyds_))*(s-s_);
+                if (panel_len_2 > L*L) L = sqrt<Real>(panel_len_2);
                 if (dist+dist_ > ((rho+1/rho)/2) * L) {
                   { // Set n_vec[Npanel]: for the panel's own rho, at most 3 rho, smaller when the target is on the outside of the panel's bend (there the singularities come closer than for a straight panel)
                     const Real a = (dist+dist_)/L;
@@ -2810,19 +2807,6 @@ namespace sctl {
         Matrix<Real>::GEMM(  r_src, Matrix<Real>(        1,ElemOrder,(Iterator<Real>)radius.begin(),false), Minterp_quad_nds);
         Matrix<Real>::GEMM( dr_src, Matrix<Real>(        1,ElemOrder,(Iterator<Real>)    dr.begin(),false), Minterp_quad_nds);
         Matrix<Real>::GEMM( e1_src, Matrix<Real>(COORD_DIM,ElemOrder,(Iterator<Real>)    e1.begin(),false), Minterp_quad_nds);
-        for (Long j = 0; j < quad_nds.Dim(); j++) { // Set e1_src
-          Vec3 e1, dx;
-          for (Integer k = 0; k < COORD_DIM; k++) {
-            e1(k,0) = e1_src[k][j];
-            dx(k,0) = dx_src[k][j];
-          }
-          e1 = e1 - dx * dot_prod(e1, dx) * (1/dot_prod(dx,dx));
-          e1 = e1 * (1/sqrt<Real>(dot_prod(e1,e1)));
-
-          for (Integer k = 0; k < COORD_DIM; k++) {
-            e1_src[k][j] = e1(k,0);
-          }
-        }
 
         const Vec3 y_trg = x_trg;
         ScratchBuf<Real> M_tor_buf(Nq*KDIM0*KDIM1*FourierModes*2);
@@ -3491,19 +3475,6 @@ namespace sctl {
       }
       Matrix<Real>::GEMM( dr_src, Matrix<Real>(        1,ElemOrder,(Iterator<Real>)    dr.begin(),false), Minterp_quad_nds);
       Matrix<Real>::GEMM( e1_src, Matrix<Real>(COORD_DIM,ElemOrder,(Iterator<Real>)    e1.begin(),false), Minterp_quad_nds);
-      for (Long j = 0; j < Nq; j++) { // Set e1_src
-        Vec3 e1, dx;
-        for (Integer k = 0; k < COORD_DIM; k++) {
-          e1(k,0) = e1_src[k][j];
-          dx(k,0) = dx_src[k][j];
-        }
-        e1 = e1 - dx * dot_prod(e1, dx) * (1/dot_prod(dx,dx));
-        e1 = e1 * (1/sqrt<Real>(dot_prod(e1,e1)));
-
-        for (Integer k = 0; k < COORD_DIM; k++) {
-          e1_src[k][j] = e1(k,0);
-        }
-      }
 
 
       for (Long j = 0; j < ElemOrder; j++) { // Minterp_quad_nds *= quad_wts
