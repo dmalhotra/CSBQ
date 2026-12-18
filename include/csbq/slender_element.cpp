@@ -1424,6 +1424,8 @@ namespace sctl {
         d2x(k,0) = d2x_src[k][ii];
         e1 (k,0) =  e1_src[k][ii];
       }
+      e1 = e1 - dx * dot_prod(e1, dx) * (1/dot_prod(dx,dx)); // e1_src need not be orthogonal to dx_src or of unit length
+      e1 = e1 * (1/sqrt<RealType>(dot_prod(e1,e1)));
 
       auto toroidal_greens_fn = [&ker,&n_trg_](Matrix<RealType>& M, const Vec3& Xt, const Vec3& x, const Vec3& dx, const Vec3& d2x, const Vec3& e1_, const RealType r, const RealType dr, const Integer FourierModes) {
         SCTL_ASSERT(M.Dim(0) ==    KDIM0*KDIM1);
@@ -1707,19 +1709,6 @@ namespace sctl {
     Matrix<ValueType>::GEMM(  r_src, Matrix<ValueType>(        1,Ncheb,radius.begin(),false), Minterp_quad_nds);
     Matrix<ValueType>::GEMM( dr_src, Matrix<ValueType>(        1,Ncheb,    dr.begin(),false), Minterp_quad_nds);
     Matrix<ValueType>::GEMM( e1_src, Matrix<ValueType>(COORD_DIM,Ncheb,    e1.begin(),false), Minterp_quad_nds);
-    for (Long j = 0; j < quad_nds.Dim(); j++) { // Set e2_src
-      Vec3 e1, dx;
-      for (Integer k = 0; k < COORD_DIM; k++) {
-        e1(k,0) = e1_src[k][j];
-        dx(k,0) = dx_src[k][j];
-      }
-      e1 = e1 - dx * dot_prod(e1, dx) * (1/dot_prod(dx,dx));
-      e1 = e1 * (1/sqrt<ValueType>(dot_prod(e1,e1)));
-
-      for (Integer k = 0; k < COORD_DIM; k++) {
-        e1_src[k][j] = e1(k,0);
-      }
-    }
 
     Matrix<ValueType> M_tor(quad_nds.Dim(), KDIM0*KDIM1*FourierModes*2);
     constexpr Integer TorGreensFnDigits = (Integer)(TypeTraits<ValueType>::SigBits*0.3010299957);
@@ -2818,19 +2807,6 @@ namespace sctl {
         Matrix<Real>::GEMM(  r_src, Matrix<Real>(        1,ElemOrder,(Iterator<Real>)radius.begin(),false), Minterp_quad_nds);
         Matrix<Real>::GEMM( dr_src, Matrix<Real>(        1,ElemOrder,(Iterator<Real>)    dr.begin(),false), Minterp_quad_nds);
         Matrix<Real>::GEMM( e1_src, Matrix<Real>(COORD_DIM,ElemOrder,(Iterator<Real>)    e1.begin(),false), Minterp_quad_nds);
-        for (Long j = 0; j < quad_nds.Dim(); j++) { // Set e1_src
-          Vec3 e1, dx;
-          for (Integer k = 0; k < COORD_DIM; k++) {
-            e1(k,0) = e1_src[k][j];
-            dx(k,0) = dx_src[k][j];
-          }
-          e1 = e1 - dx * dot_prod(e1, dx) * (1/dot_prod(dx,dx));
-          e1 = e1 * (1/sqrt<Real>(dot_prod(e1,e1)));
-
-          for (Integer k = 0; k < COORD_DIM; k++) {
-            e1_src[k][j] = e1(k,0);
-          }
-        }
 
         const Vec3 y_trg = x_trg;
         ScratchBuf<Real> M_tor_buf(Nq*KDIM0*KDIM1*FourierModes*2);
@@ -3499,19 +3475,6 @@ namespace sctl {
       }
       Matrix<Real>::GEMM( dr_src, Matrix<Real>(        1,ElemOrder,(Iterator<Real>)    dr.begin(),false), Minterp_quad_nds);
       Matrix<Real>::GEMM( e1_src, Matrix<Real>(COORD_DIM,ElemOrder,(Iterator<Real>)    e1.begin(),false), Minterp_quad_nds);
-      for (Long j = 0; j < Nq; j++) { // Set e1_src
-        Vec3 e1, dx;
-        for (Integer k = 0; k < COORD_DIM; k++) {
-          e1(k,0) = e1_src[k][j];
-          dx(k,0) = dx_src[k][j];
-        }
-        e1 = e1 - dx * dot_prod(e1, dx) * (1/dot_prod(dx,dx));
-        e1 = e1 * (1/sqrt<Real>(dot_prod(e1,e1)));
-
-        for (Integer k = 0; k < COORD_DIM; k++) {
-          e1_src[k][j] = e1(k,0);
-        }
-      }
 
 
       for (Long j = 0; j < ElemOrder; j++) { // Minterp_quad_nds *= quad_wts
