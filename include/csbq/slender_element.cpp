@@ -2702,11 +2702,11 @@ namespace sctl {
                 dyds = sqrt<Real>(dot_prod(dy, dy));
                 dxds = dx0;
 
-                const Vec3 nn = cross_prod(cross_prod(x0-yy, dx0), dx0);
-                const Real nn_2 = dot_prod(nn,nn);
-                if (nn_2 <= axis_tol * dot_prod(x0-yy,x0-yy)) return sqrt<Real>(dot_prod(x0-yy,x0-yy) + r0*r0);
-                const Vec3 y_yy = (x0-yy) +  nn * ((1/sqrt<Real>(nn_2)) * r0);
-                return sqrt<Real>(dot_prod(y_yy, y_yy));
+                const Vec3 w = x0 - yy;
+                const Real w_dx0 = dot_prod(w, dx0);
+                const Real h_2 = w_dx0*w_dx0 / dx0_2; // squared distance between yy and the plane of the ring at s
+                const Real r_yy = sqrt<Real>(std::max<Real>(dot_prod(w,w) - h_2, (Real)0)); // distance between yy and the axis of the ring
+                return h_2 + (r_yy-r0)*(r_yy-r0); // square of the shortest distance between yy and the ring at s
               };
 
               constexpr Long max_iter = 2000;
@@ -2720,8 +2720,9 @@ namespace sctl {
                 Vec3 y, dxds;
                 Real dist, dyds;
                 const Real s = std::min<Real>(1, s_+step_size);
-                const Real panel_len = get_geom(y, dist, dyds, dxds, s, x_trg, y_);
-                const Real L = std::max<Real>(std::max<Real>(dx_max,std::max<Real>(dyds,dyds_))*(s-s_), panel_len);
+                const Real panel_len_2 = get_geom(y, dist, dyds, dxds, s, x_trg, y_);
+                Real L = std::max<Real>(dx_max,std::max<Real>(dyds,dyds_))*(s-s_);
+                if (panel_len_2 > L*L) L = sqrt<Real>(panel_len_2);
                 if (dist+dist_ > ((rho+1/rho)/2) * L) {
                   { // Set n_vec[Npanel]: for the panel's own rho, at most 3 rho, smaller when the target is on the outside of the panel's bend (there the singularities come closer than for a straight panel)
                     const Real a = (dist+dist_)/L;
